@@ -1,0 +1,987 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>GaitAnalyzer Web</title>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/pose.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3.1675466862/camera_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils@0.3.1675466124/drawing_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700;900&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #0a0e1a;
+  --card: #111827;
+  --card2: #1a2236;
+  --blue: #3b82f6;
+  --cyan: #06b6d4;
+  --green: #10b981;
+  --orange: #f59e0b;
+  --red: #ef4444;
+  --purple: #8b5cf6;
+  --text: #e2e8f0;
+  --text2: #94a3b8;
+  --border: #1e293b;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: 'Noto Sans KR', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; overflow-x: hidden; }
+
+/* Header */
+.header { background: linear-gradient(135deg, #1e3a5f 0%, #0f172a 100%); padding: 16px 20px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--border); }
+.header .logo { font-size: 22px; font-weight: 900; background: linear-gradient(135deg, var(--cyan), var(--blue)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+.header .sub { font-size: 11px; color: var(--text2); }
+
+/* Screens */
+.screen { display: none; min-height: calc(100vh - 60px); }
+.screen.active { display: block; }
+
+/* Setup Screen */
+.setup-container { max-width: 500px; margin: 0 auto; padding: 20px; }
+.setup-hero { text-align: center; padding: 30px 0; }
+.setup-hero .icon { font-size: 64px; margin-bottom: 12px; }
+.setup-hero h2 { font-size: 24px; font-weight: 700; margin-bottom: 6px; }
+.setup-hero p { color: var(--text2); font-size: 13px; }
+
+.form-group { margin-bottom: 18px; }
+.form-group label { display: block; font-size: 13px; font-weight: 500; margin-bottom: 6px; color: var(--cyan); }
+.form-group input, .form-group select {
+  width: 100%; padding: 12px 14px; background: var(--card); border: 1px solid var(--border);
+  border-radius: 10px; color: var(--text); font-size: 16px; font-family: inherit;
+  outline: none; transition: border 0.2s;
+}
+.form-group input:focus, .form-group select:focus { border-color: var(--cyan); }
+.form-group .hint { font-size: 11px; color: var(--text2); margin-top: 4px; }
+
+.sex-toggle { display: flex; gap: 8px; }
+.sex-toggle button {
+  flex: 1; padding: 12px; background: var(--card); border: 1px solid var(--border);
+  border-radius: 10px; color: var(--text2); font-size: 15px; cursor: pointer; transition: all 0.2s;
+}
+.sex-toggle button.active { border-color: var(--cyan); color: var(--cyan); background: rgba(6,182,212,0.1); }
+
+.info-box { background: var(--card2); border-radius: 12px; padding: 16px; margin: 20px 0; border-left: 3px solid var(--cyan); }
+.info-box h4 { font-size: 13px; margin-bottom: 8px; color: var(--cyan); }
+.info-box p { font-size: 12px; color: var(--text2); line-height: 1.6; }
+.info-box .step { display: flex; gap: 10px; margin: 6px 0; align-items: flex-start; }
+.info-box .step-num { background: var(--blue); color: white; width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; flex-shrink: 0; }
+
+.btn { width: 100%; padding: 16px; border: none; border-radius: 12px; font-size: 16px; font-weight: 700; cursor: pointer; font-family: inherit; transition: all 0.2s; }
+.btn-primary { background: linear-gradient(135deg, var(--blue), var(--cyan)); color: white; }
+.btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn-danger { background: var(--red); color: white; }
+.btn-success { background: var(--green); color: white; }
+
+/* Camera Screen */
+.camera-container { position: relative; width: 100%; height: calc(100vh - 60px); background: #000; }
+#webcam { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+#overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; transform: scaleX(-1); }
+.camera-hud { position: absolute; top: 0; left: 0; right: 0; padding: 12px; z-index: 10; }
+.hud-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.hud-badge { padding: 6px 12px; border-radius: 20px; font-size: 12px; font-weight: 600; backdrop-filter: blur(10px); }
+.hud-status { background: rgba(0,0,0,0.5); }
+.hud-status.detected { color: var(--green); }
+.hud-status.lost { color: var(--red); }
+.hud-timer { background: rgba(0,0,0,0.6); color: var(--cyan); font-family: 'JetBrains Mono', monospace; font-size: 18px; }
+.hud-msg { text-align: center; background: rgba(0,0,0,0.6); color: white; padding: 8px 16px; border-radius: 10px; font-size: 13px; font-weight: 500; margin: 0 auto; display: inline-block; }
+
+.camera-controls { position: absolute; bottom: 30px; left: 0; right: 0; padding: 0 20px; z-index: 10; }
+.countdown-overlay { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); font-size: 120px; font-weight: 900; color: white; text-shadow: 0 0 40px rgba(6,182,212,0.5); z-index: 20; display: none; }
+
+/* Results Screen */
+.results-container { max-width: 600px; margin: 0 auto; padding: 20px; padding-bottom: 100px; }
+.score-circle { text-align: center; padding: 30px 0; }
+.score-ring { position: relative; width: 180px; height: 180px; margin: 0 auto 12px; }
+.score-ring svg { transform: rotate(-90deg); }
+.score-ring .value { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); text-align: center; }
+.score-ring .value .num { font-size: 48px; font-weight: 900; font-family: 'JetBrains Mono', monospace; }
+.score-ring .value .label { font-size: 12px; color: var(--text2); }
+.score-grade { font-size: 16px; font-weight: 700; margin-top: 8px; }
+.score-interp { font-size: 13px; color: var(--text2); margin-top: 6px; line-height: 1.5; max-width: 360px; margin-left: auto; margin-right: auto; }
+
+.result-card { background: var(--card); border-radius: 14px; padding: 16px; margin-bottom: 16px; border: 1px solid var(--border); }
+.result-card h3 { font-size: 14px; font-weight: 700; margin-bottom: 12px; color: var(--cyan); }
+.param-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; font-size: 13px; }
+.param-row .label { color: var(--text2); }
+.param-row .value { font-family: 'JetBrains Mono', monospace; font-weight: 600; }
+.param-row .unit { color: var(--text2); font-size: 11px; margin-left: 4px; }
+.param-divider { height: 1px; background: var(--border); margin: 8px 0; }
+.lr-header { display: flex; font-size: 11px; font-weight: 700; color: var(--cyan); padding: 4px 0; }
+.lr-header span:first-child { flex: 1; }
+.lr-header span { width: 70px; text-align: right; }
+.lr-row { display: flex; font-size: 13px; padding: 4px 0; }
+.lr-row .label { flex: 1; color: var(--text2); }
+.lr-row .val { width: 70px; text-align: right; font-family: 'JetBrains Mono', monospace; font-weight: 500; }
+
+.score-bar-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+.score-bar-row .label { width: 80px; font-size: 12px; color: var(--text2); }
+.score-bar-row .bar { flex: 1; height: 8px; background: var(--border); border-radius: 4px; overflow: hidden; }
+.score-bar-row .bar .fill { height: 100%; border-radius: 4px; transition: width 1s ease; }
+.score-bar-row .score { width: 30px; font-size: 13px; font-weight: 700; text-align: right; font-family: 'JetBrains Mono', monospace; }
+.score-bar-row .weight { width: 30px; font-size: 10px; color: var(--text2); text-align: right; }
+
+/* Clinical Findings */
+.finding-card { background: var(--card2); border-radius: 10px; padding: 14px; margin-bottom: 12px; border-left: 3px solid var(--orange); }
+.finding-card.warning { border-left-color: var(--red); }
+.finding-card.info { border-left-color: var(--blue); }
+.finding-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.finding-header .cat { font-size: 13px; font-weight: 700; }
+.finding-header .sev { font-size: 10px; padding: 2px 8px; border-radius: 6px; font-weight: 600; }
+.finding-issue { font-size: 12px; margin-bottom: 4px; }
+.finding-risk { font-size: 11px; color: var(--text2); line-height: 1.5; margin-bottom: 8px; }
+.finding-ex { background: rgba(59,130,246,0.08); border-radius: 8px; padding: 10px; }
+.finding-ex h5 { font-size: 11px; color: var(--blue); margin-bottom: 6px; }
+.finding-ex .ex-item { font-size: 11px; margin-bottom: 4px; line-height: 1.4; }
+.finding-ex .ex-item strong { color: var(--text); }
+.finding-ex .ex-item span { color: var(--text2); }
+
+.btn-group { display: flex; gap: 10px; margin-top: 16px; }
+.btn-group .btn { flex: 1; padding: 14px; font-size: 14px; }
+.btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text); }
+
+/* Toast */
+.toast { position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%); background: var(--green); color: white; padding: 12px 24px; border-radius: 10px; font-size: 13px; font-weight: 600; z-index: 100; display: none; }
+
+/* Loading */
+.loading-overlay { position: fixed; inset: 0; background: rgba(10,14,26,0.9); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 50; }
+.loading-overlay .spinner { width: 48px; height: 48px; border: 3px solid var(--border); border-top-color: var(--cyan); border-radius: 50%; animation: spin 0.8s linear infinite; }
+.loading-overlay p { margin-top: 16px; color: var(--text2); font-size: 14px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+@media (min-width: 768px) {
+  .camera-container { max-width: 600px; margin: 0 auto; height: 80vh; }
+}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div>
+    <div class="logo">GaitAnalyzer Web</div>
+    <div class="sub">MediaPipe Pose 기반 보행분석</div>
+  </div>
+</div>
+
+<!-- ========== SCREEN 1: SETUP ========== -->
+<div id="setupScreen" class="screen active">
+  <div class="setup-container">
+    <div class="setup-hero">
+      <div class="icon">🦿</div>
+      <h2>보행분석 시작</h2>
+      <p>카메라로 보행을 촬영하여 자동 분석합니다</p>
+    </div>
+    
+    <div class="form-group">
+      <label>연령 (만 나이)</label>
+      <input type="number" id="inputAge" placeholder="예: 65" min="18" max="100">
+    </div>
+    
+    <div class="form-group">
+      <label>키 (cm)</label>
+      <input type="number" id="inputHeight" placeholder="예: 170" min="100" max="220" step="0.1">
+      <div class="hint">정확한 거리 보정에 사용됩니다</div>
+    </div>
+    
+    <div class="form-group">
+      <label>성별</label>
+      <div class="sex-toggle">
+        <button id="btnMale" class="active" onclick="selectSex('male')">남성</button>
+        <button id="btnFemale" onclick="selectSex('female')">여성</button>
+      </div>
+    </div>
+    
+    <div class="info-box">
+      <h4>📋 측정 안내</h4>
+      <div class="step"><div class="step-num">1</div><p>카메라를 보행 경로 <strong>측면</strong>에 배치 (2~4m 거리)</p></div>
+      <div class="step"><div class="step-num">2</div><p>피검자 <strong>전신</strong>이 화면에 들어오도록 조정</p></div>
+      <div class="step"><div class="step-num">3</div><p>[측정 시작] 후 평소 속도로 <strong>6m</strong> 보행</p></div>
+      <div class="step"><div class="step-num">4</div><p>보행 완료 후 [측정 종료] 클릭</p></div>
+      <p style="margin-top:10px; font-size:11px;">⚠️ 밝은 실내 / 단순 배경 / 몸에 맞는 옷 권장</p>
+    </div>
+    
+    <div class="form-group">
+      <label>Google Sheets URL (선택사항)</label>
+      <input type="text" id="inputSheetUrl" placeholder="Google Apps Script URL 붙여넣기">
+      <div class="hint">데이터 저장용. 없으면 로컬에서만 분석합니다.</div>
+    </div>
+    
+    <button class="btn btn-primary" id="btnStart" onclick="startCamera()">카메라 열기 & 측정 준비</button>
+  </div>
+</div>
+
+<!-- ========== SCREEN 2: CAMERA ========== -->
+<div id="cameraScreen" class="screen">
+  <div class="camera-container">
+    <video id="webcam" playsinline></video>
+    <canvas id="overlay"></canvas>
+    
+    <div class="camera-hud">
+      <div class="hud-row">
+        <span id="hudStatus" class="hud-badge hud-status lost">● 미감지</span>
+        <span id="hudTimer" class="hud-badge hud-timer" style="display:none;">0.0s</span>
+      </div>
+      <div style="text-align:center;">
+        <span id="hudMsg" class="hud-msg">사람을 카메라에 비춰주세요</span>
+      </div>
+    </div>
+    
+    <div id="countdownOverlay" class="countdown-overlay">3</div>
+    
+    <div class="camera-controls">
+      <button id="btnMeasureStart" class="btn btn-success" onclick="startMeasurement()" disabled>
+        🚶 측정 시작
+      </button>
+      <button id="btnMeasureStop" class="btn btn-danger" onclick="stopMeasurement()" style="display:none;">
+        ⏹ 측정 종료 & 분석
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ========== SCREEN 3: RESULTS ========== -->
+<div id="resultsScreen" class="screen">
+  <div class="results-container" id="resultsContent">
+    <!-- 동적 생성 -->
+  </div>
+</div>
+
+<!-- Loading -->
+<div id="loadingOverlay" class="loading-overlay" style="display:none;">
+  <div class="spinner"></div>
+  <p id="loadingMsg">MediaPipe 모델 로딩 중...</p>
+</div>
+
+<!-- Toast -->
+<div id="toast" class="toast"></div>
+
+<script>
+// ================================================
+// 전역 상태
+// ================================================
+let selectedSex = 'male';
+let isBodyDetected = false;
+let isMeasuring = false;
+let measureStartTime = 0;
+let timerInterval = null;
+let frames = [];  // {timestamp, leftAnkle, rightAnkle, leftKnee, rightKnee, leftHip, rightHip}
+let pose = null;
+let camera = null;
+
+// ================================================
+// 정상 참고치 (Bohannon 2011, Hollman 2011)
+// ================================================
+const NORMS = {
+  '20-29': { speed: {m:{mean:1.36,sd:0.18},f:{mean:1.34,sd:0.17}}, cadence: {m:{mean:112.6,sd:8.8},f:{mean:115.5,sd:9.0}}, strideLength: {m:{mean:1.44,sd:0.12},f:{mean:1.38,sd:0.11}}, stancePhase: {m:{mean:59.5,sd:1.5},f:{mean:59.8,sd:1.5}}, stepWidth: {m:{mean:0.08,sd:0.02},f:{mean:0.07,sd:0.02}} },
+  '30-39': { speed: {m:{mean:1.43,sd:0.18},f:{mean:1.34,sd:0.17}}, cadence: {m:{mean:114.2,sd:8.6},f:{mean:115.8,sd:9.2}}, strideLength: {m:{mean:1.50,sd:0.12},f:{mean:1.38,sd:0.11}}, stancePhase: {m:{mean:59.3,sd:1.5},f:{mean:59.6,sd:1.5}}, stepWidth: {m:{mean:0.08,sd:0.02},f:{mean:0.07,sd:0.02}} },
+  '40-49': { speed: {m:{mean:1.43,sd:0.17},f:{mean:1.39,sd:0.16}}, cadence: {m:{mean:113.8,sd:8.4},f:{mean:115.0,sd:9.0}}, strideLength: {m:{mean:1.50,sd:0.12},f:{mean:1.44,sd:0.11}}, stancePhase: {m:{mean:59.5,sd:1.5},f:{mean:59.8,sd:1.5}}, stepWidth: {m:{mean:0.08,sd:0.02},f:{mean:0.08,sd:0.02}} },
+  '50-59': { speed: {m:{mean:1.31,sd:0.17},f:{mean:1.31,sd:0.16}}, cadence: {m:{mean:111.8,sd:8.8},f:{mean:113.6,sd:9.4}}, strideLength: {m:{mean:1.40,sd:0.12},f:{mean:1.38,sd:0.11}}, stancePhase: {m:{mean:60.0,sd:1.6},f:{mean:60.2,sd:1.6}}, stepWidth: {m:{mean:0.09,sd:0.02},f:{mean:0.08,sd:0.02}} },
+  '60-69': { speed: {m:{mean:1.24,sd:0.18},f:{mean:1.24,sd:0.17}}, cadence: {m:{mean:109.2,sd:9.6},f:{mean:111.6,sd:10.0}}, strideLength: {m:{mean:1.36,sd:0.14},f:{mean:1.32,sd:0.13}}, stancePhase: {m:{mean:60.8,sd:1.8},f:{mean:61.0,sd:1.8}}, stepWidth: {m:{mean:0.09,sd:0.02},f:{mean:0.08,sd:0.02}} },
+  '70-79': { speed: {m:{mean:1.13,sd:0.20},f:{mean:1.13,sd:0.18}}, cadence: {m:{mean:107.5,sd:10.5},f:{mean:109.0,sd:10.8}}, strideLength: {m:{mean:1.26,sd:0.16},f:{mean:1.24,sd:0.14}}, stancePhase: {m:{mean:61.5,sd:2.0},f:{mean:61.8,sd:2.0}}, stepWidth: {m:{mean:0.10,sd:0.02},f:{mean:0.09,sd:0.02}} },
+  '80+':   { speed: {m:{mean:0.94,sd:0.22},f:{mean:0.94,sd:0.20}}, cadence: {m:{mean:99.0,sd:12.0},f:{mean:101.0,sd:12.5}}, strideLength: {m:{mean:1.14,sd:0.18},f:{mean:1.12,sd:0.16}}, stancePhase: {m:{mean:63.0,sd:2.5},f:{mean:63.5,sd:2.5}}, stepWidth: {m:{mean:0.11,sd:0.03},f:{mean:0.10,sd:0.03}} },
+};
+
+function getAgeGroup(age) {
+  if (age < 30) return '20-29'; if (age < 40) return '30-39'; if (age < 50) return '40-49';
+  if (age < 60) return '50-59'; if (age < 70) return '60-69'; if (age < 80) return '70-79'; return '80+';
+}
+
+// ================================================
+// UI 제어
+// ================================================
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+function selectSex(s) {
+  selectedSex = s;
+  document.getElementById('btnMale').classList.toggle('active', s === 'male');
+  document.getElementById('btnFemale').classList.toggle('active', s === 'female');
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.style.display = 'block';
+  setTimeout(() => t.style.display = 'none', 3000);
+}
+
+// ================================================
+// MediaPipe Pose 초기화
+// ================================================
+async function startCamera() {
+  const age = parseInt(document.getElementById('inputAge').value);
+  const height = parseFloat(document.getElementById('inputHeight').value);
+  if (!age || age < 18 || age > 100) { alert('연령을 18~100 사이로 입력하세요.'); return; }
+  if (!height || height < 100 || height > 220) { alert('키를 100~220cm 사이로 입력하세요.'); return; }
+  
+  showScreen('cameraScreen');
+  document.getElementById('loadingOverlay').style.display = 'flex';
+  
+  const video = document.getElementById('webcam');
+  const canvas = document.getElementById('overlay');
+  
+  pose = new Pose({
+    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/${file}`
+  });
+  
+  pose.setOptions({
+    modelComplexity: 1,
+    smoothLandmarks: true,
+    enableSegmentation: false,
+    minDetectionConfidence: 0.5,
+    minTrackingConfidence: 0.5
+  });
+  
+  pose.onResults(onPoseResults);
+  
+  camera = new Camera(video, {
+    onFrame: async () => {
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      await pose.send({ image: video });
+    },
+    width: 640,
+    height: 480
+  });
+  
+  await camera.start();
+  document.getElementById('loadingOverlay').style.display = 'none';
+}
+
+// ================================================
+// 매 프레임 처리
+// ================================================
+function onPoseResults(results) {
+  const canvas = document.getElementById('overlay');
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  
+  if (!results.poseLandmarks) {
+    isBodyDetected = false;
+    updateHUD();
+    return;
+  }
+  
+  isBodyDetected = true;
+  const lm = results.poseLandmarks;
+  
+  // 스켈레톤 그리기
+  drawSkeleton(ctx, lm, canvas.width, canvas.height);
+  
+  // 측정 중이면 프레임 기록
+  if (isMeasuring) {
+    const elapsed = (Date.now() - measureStartTime) / 1000;
+    // MediaPipe 랜드마크 인덱스: 23=왼쪽 고관절, 24=오른쪽 고관절, 25=왼쪽 무릎, 26=오른쪽 무릎, 27=왼쪽 발목, 28=오른쪽 발목
+    frames.push({
+      timestamp: elapsed,
+      leftAnkle: { x: lm[27].x, y: lm[27].y, z: lm[27].z || 0 },
+      rightAnkle: { x: lm[28].x, y: lm[28].y, z: lm[28].z || 0 },
+      leftKnee: { x: lm[25].x, y: lm[25].y, z: lm[25].z || 0 },
+      rightKnee: { x: lm[26].x, y: lm[26].y, z: lm[26].z || 0 },
+      leftHip: { x: lm[23].x, y: lm[23].y, z: lm[23].z || 0 },
+      rightHip: { x: lm[24].x, y: lm[24].y, z: lm[24].z || 0 },
+    });
+  }
+  
+  updateHUD();
+}
+
+// ================================================
+// 스켈레톤 그리기
+// ================================================
+function drawSkeleton(ctx, lm, w, h) {
+  const connections = [
+    [11,12],[11,13],[13,15],[12,14],[14,16],  // 상체
+    [11,23],[12,24],[23,24],                    // 몸통
+    [23,25],[25,27],[24,26],[26,28],            // 하지
+    [27,29],[27,31],[28,30],[28,32],            // 발
+  ];
+  const lowerJoints = new Set([23,24,25,26,27,28,29,30,31,32]);
+  
+  // 뼈대
+  connections.forEach(([a,b]) => {
+    const pa = lm[a], pb = lm[b];
+    if (pa.visibility < 0.3 || pb.visibility < 0.3) return;
+    const isLower = lowerJoints.has(a) || lowerJoints.has(b);
+    ctx.beginPath();
+    ctx.moveTo(pa.x * w, pa.y * h);
+    ctx.lineTo(pb.x * w, pb.y * h);
+    ctx.strokeStyle = isLower ? '#06b6d4' : 'rgba(16,185,129,0.6)';
+    ctx.lineWidth = isLower ? 4 : 2;
+    ctx.stroke();
+  });
+  
+  // 관절 포인트
+  [23,24,25,26,27,28].forEach(i => {
+    const p = lm[i];
+    if (p.visibility < 0.3) return;
+    ctx.beginPath();
+    ctx.arc(p.x * w, p.y * h, 7, 0, Math.PI * 2);
+    ctx.fillStyle = [27,28,29,30,31,32].includes(i) ? '#06b6d4' : '#fbbf24';
+    ctx.fill();
+    ctx.strokeStyle = 'white';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  });
+}
+
+// ================================================
+// HUD 업데이트
+// ================================================
+function updateHUD() {
+  const status = document.getElementById('hudStatus');
+  const btn = document.getElementById('btnMeasureStart');
+  
+  if (isBodyDetected) {
+    status.textContent = '● 감지됨';
+    status.classList.add('detected');
+    status.classList.remove('lost');
+    btn.disabled = false;
+  } else {
+    status.textContent = '● 미감지';
+    status.classList.add('lost');
+    status.classList.remove('detected');
+    btn.disabled = true;
+  }
+}
+
+// ================================================
+// 측정 시작/종료
+// ================================================
+function startMeasurement() {
+  // 카운트다운
+  const cdEl = document.getElementById('countdownOverlay');
+  cdEl.style.display = 'block';
+  let count = 3;
+  cdEl.textContent = count;
+  
+  const cdInterval = setInterval(() => {
+    count--;
+    if (count > 0) {
+      cdEl.textContent = count;
+    } else {
+      clearInterval(cdInterval);
+      cdEl.style.display = 'none';
+      beginRecording();
+    }
+  }, 1000);
+}
+
+function beginRecording() {
+  frames = [];
+  isMeasuring = true;
+  measureStartTime = Date.now();
+  
+  document.getElementById('btnMeasureStart').style.display = 'none';
+  document.getElementById('btnMeasureStop').style.display = 'block';
+  document.getElementById('hudTimer').style.display = 'block';
+  document.getElementById('hudMsg').textContent = '측정 중... 6m를 걸어주세요';
+  
+  timerInterval = setInterval(() => {
+    const elapsed = ((Date.now() - measureStartTime) / 1000).toFixed(1);
+    document.getElementById('hudTimer').textContent = elapsed + 's';
+  }, 100);
+}
+
+function stopMeasurement() {
+  isMeasuring = false;
+  clearInterval(timerInterval);
+  
+  document.getElementById('hudMsg').textContent = '분석 중...';
+  
+  setTimeout(() => {
+    analyzeAndShowResults();
+  }, 500);
+}
+
+// ================================================
+// 보행 분석 엔진
+// ================================================
+function analyzeAndShowResults() {
+  const age = parseInt(document.getElementById('inputAge').value);
+  const heightCm = parseFloat(document.getElementById('inputHeight').value);
+  const sex = selectedSex;
+  const walkDistance = 6.0;
+  
+  if (frames.length < 10) {
+    alert('데이터가 충분하지 않습니다. 다시 측정해주세요.');
+    resetCamera();
+    return;
+  }
+  
+  const totalTime = frames[frames.length - 1].timestamp;
+  
+  // 키 기반 스케일 팩터 추정
+  const heights = frames.map(f => {
+    const headY = Math.min(f.leftHip.y, f.rightHip.y) - 0.35; // 대략적 머리 위치
+    const footY = Math.max(f.leftAnkle.y, f.rightAnkle.y);
+    return footY - headY; // normalized coordinates에서 높이
+  }).filter(h => h > 0.1);
+  
+  const medianHeight = heights.sort((a,b) => a-b)[Math.floor(heights.length/2)] || 0.5;
+  const scaleFactor = (heightCm / 100) / medianHeight; // 미터 단위 변환 계수
+  
+  // Heel Strike 감지 (왼쪽/오른쪽 발목 Y축 극솟값 → 정규화 좌표에서는 극댓값)
+  const leftAnkleY = frames.map(f => f.leftAnkle.y);
+  const rightAnkleY = frames.map(f => f.rightAnkle.y);
+  const timestamps = frames.map(f => f.timestamp);
+  
+  const smoothL = movingAverage(leftAnkleY, 7);
+  const smoothR = movingAverage(rightAnkleY, 7);
+  
+  const hsL = findPeaks(smoothL, timestamps, 0.3);  // Y가 높을 때 = 발이 낮을 때 (정규화)
+  const hsR = findPeaks(smoothR, timestamps, 0.3);
+  
+  // 보행 주기 구성
+  const cyclesL = buildCycles(hsL, smoothL, timestamps, frames, 'left', scaleFactor);
+  const cyclesR = buildCycles(hsR, smoothR, timestamps, frames, 'right', scaleFactor);
+  const allCycles = [...cyclesL, ...cyclesR];
+  
+  // 파라미터 계산
+  const gaitSpeed = walkDistance / totalTime;
+  const totalSteps = allCycles.length * 2;
+  const cadence = totalSteps / (totalTime / 60);
+  
+  const avgL = avgCycleParams(cyclesL);
+  const avgR = avgCycleParams(cyclesR);
+  
+  // fallback
+  const stL = avgL.stepTime || (totalTime / Math.max(totalSteps, 1));
+  const stR = avgR.stepTime || stL;
+  const strTL = avgL.strideTime || (stL * 2);
+  const strTR = avgR.strideTime || (stR * 2);
+  const stanceL = avgL.stancePercent || 60;
+  const stanceR = avgR.stancePercent || 60;
+  const swingL = 100 - stanceL;
+  const swingR = 100 - stanceR;
+  const dblSupport = Math.max(0, ((stanceL + stanceR) / 2 - 50) * 2);
+  
+  const slL = avgL.stepLength || (gaitSpeed * stL);
+  const slR = avgR.stepLength || slL;
+  const strlL = avgL.strideLength || (slL * 2);
+  const strlR = avgR.strideLength || slR * 2;
+  const stepWidth = avgL.stepWidth || 0.08;
+  
+  const slSym = (Math.min(slL, slR) / Math.max(slL, slR)) * 100 || 0;
+  const stSym = (Math.min(stL, stR) / Math.max(stL, stR)) * 100 || 0;
+  
+  // 점수 계산
+  const ageGroup = getAgeGroup(age);
+  const sexKey = sex === 'male' ? 'm' : 'f';
+  const norm = NORMS[ageGroup];
+  
+  const speedScore = calcScore(gaitSpeed, norm.speed[sexKey]);
+  const cadenceScore = calcScore(cadence, norm.cadence[sexKey]);
+  const strideScore = calcScore((strlL + strlR) / 2, norm.strideLength[sexKey]);
+  const symScore = (symCalc(slSym) + symCalc(stSym)) / 2;
+  const stanceScore = stanceCalc((stanceL + stanceR) / 2, norm.stancePhase[sexKey]);
+  
+  const totalScore = Math.round(
+    speedScore * 0.30 + cadenceScore * 0.15 + strideScore * 0.20 +
+    symScore * 0.15 + stanceScore * 0.10 + 75 * 0.10
+  );
+  
+  const result = {
+    date: new Date().toLocaleString('ko-KR'),
+    age, sex: sex === 'male' ? '남성' : '여성', heightCm,
+    totalScore, speedScore, cadenceScore, strideScore, symScore, stanceScore,
+    gaitSpeed, cadence, totalSteps, totalCycles: allCycles.length,
+    stepTimeLeft: stL, stepTimeRight: stR,
+    strideTimeLeft: strTL, strideTimeRight: strTR,
+    stancePhaseLeft: stanceL, stancePhaseRight: stanceR,
+    swingPhaseLeft: swingL, swingPhaseRight: swingR,
+    doubleSupportPercent: dblSupport,
+    stepLengthLeft: slL, stepLengthRight: slR,
+    strideLengthLeft: strlL, strideLengthRight: strlR,
+    stepWidth,
+    stepLengthSymmetry: slSym, stepTimeSymmetry: stSym,
+    scaleFactor, totalTime, frameCount: frames.length,
+  };
+  
+  // 임상 소견
+  result.findings = analyzeFindings(result);
+  
+  // 결과 표시
+  renderResults(result);
+  showScreen('resultsScreen');
+  
+  // Google Sheets 전송
+  const sheetUrl = document.getElementById('inputSheetUrl').value.trim();
+  if (sheetUrl) sendToGoogleSheets(sheetUrl, result);
+}
+
+// ================================================
+// 신호 처리 유틸리티
+// ================================================
+function movingAverage(arr, window) {
+  const half = Math.floor(window / 2);
+  return arr.map((_, i) => {
+    const start = Math.max(0, i - half);
+    const end = Math.min(arr.length - 1, i + half);
+    let sum = 0;
+    for (let j = start; j <= end; j++) sum += arr[j];
+    return sum / (end - start + 1);
+  });
+}
+
+function findPeaks(signal, timestamps, minInterval) {
+  const peaks = [];
+  let lastTime = -999;
+  for (let i = 2; i < signal.length - 2; i++) {
+    if (signal[i] >= signal[i-1] && signal[i] >= signal[i+1] &&
+        signal[i] > signal[i-2] && signal[i] > signal[i+2]) {
+      if (timestamps[i] - lastTime >= minInterval) {
+        peaks.push(i);
+        lastTime = timestamps[i];
+      }
+    }
+  }
+  // fallback
+  if (peaks.length < 3) {
+    const sorted = [...signal].sort((a,b) => b-a);
+    const threshold = sorted[Math.floor(sorted.length * 0.3)] || signal[0];
+    peaks.length = 0; lastTime = -999;
+    let above = false;
+    for (let i = 0; i < signal.length; i++) {
+      if (signal[i] > threshold) { if (!above) above = true; }
+      else if (above) {
+        let maxIdx = Math.max(0, i - 5);
+        for (let j = Math.max(0, i-10); j < i; j++) { if (signal[j] > signal[maxIdx]) maxIdx = j; }
+        if (timestamps[maxIdx] - lastTime >= minInterval) { peaks.push(maxIdx); lastTime = timestamps[maxIdx]; }
+        above = false;
+      }
+    }
+  }
+  if (peaks.length < 2) {
+    const interval = 0.55; peaks.length = 0;
+    for (let t = timestamps[0]; t < timestamps[timestamps.length-1]; t += interval) {
+      let ci = 0, cd = Infinity;
+      timestamps.forEach((ts, i) => { if (Math.abs(ts - t) < cd) { cd = Math.abs(ts - t); ci = i; }});
+      peaks.push(ci);
+    }
+  }
+  return peaks;
+}
+
+function buildCycles(hsIndices, smoothY, timestamps, frames, side, scaleFactor) {
+  const cycles = [];
+  if (hsIndices.length < 2) return cycles;
+  for (let i = 0; i < hsIndices.length - 1; i++) {
+    const i1 = hsIndices[i], i2 = hsIndices[i+1];
+    const ct = timestamps[i2] - timestamps[i1];
+    if (ct < 0.5 || ct > 3.0) continue;
+    
+    // toe-off: 두 HS 사이 중간 구간에서 Y 최솟값 (발이 가장 높을 때 = Y가 가장 작을 때)
+    const s = i1 + Math.floor((i2-i1)*0.25);
+    const e = i1 + Math.floor((i2-i1)*0.75);
+    let toIdx = s;
+    for (let j = s; j <= Math.min(e, smoothY.length-1); j++) {
+      if (smoothY[j] < smoothY[toIdx]) toIdx = j;
+    }
+    const stanceEnd = timestamps[toIdx];
+    
+    const f1 = frames[i1], f2 = frames[i2];
+    const ankle1 = side === 'left' ? f1.leftAnkle : f1.rightAnkle;
+    const ankle2 = side === 'left' ? f2.leftAnkle : f2.rightAnkle;
+    
+    const strideLen = Math.abs(ankle2.x - ankle1.x) * scaleFactor;
+    const stepLen = strideLen / 2;
+    const sw = Math.abs(f1.leftAnkle.x - f1.rightAnkle.x) * scaleFactor * 0.3; // 근사치
+    
+    cycles.push({
+      cycleTime: ct,
+      stepTime: ct / 2,
+      strideTime: ct,
+      stancePercent: ((stanceEnd - timestamps[i1]) / ct) * 100,
+      strideLength: strideLen,
+      stepLength: stepLen,
+      stepWidth: sw,
+    });
+  }
+  return cycles;
+}
+
+function avgCycleParams(cycles) {
+  if (cycles.length === 0) return {};
+  const avg = (arr) => arr.reduce((a,b) => a+b, 0) / arr.length;
+  return {
+    stepTime: avg(cycles.map(c => c.stepTime)),
+    strideTime: avg(cycles.map(c => c.strideTime)),
+    stancePercent: avg(cycles.map(c => c.stancePercent)),
+    stepLength: avg(cycles.map(c => c.stepLength)),
+    strideLength: avg(cycles.map(c => c.strideLength)),
+    stepWidth: avg(cycles.map(c => c.stepWidth)),
+  };
+}
+
+// ================================================
+// 점수 계산
+// ================================================
+function calcScore(measured, norm) { return Math.max(0, Math.min(100, 75 + ((measured - norm.mean) / norm.sd) * 10)); }
+function symCalc(pct) { return Math.max(0, Math.min(100, 100 - Math.abs(100 - pct) * 2)); }
+function stanceCalc(val, norm) { return Math.max(0, Math.min(100, 100 - Math.abs((val - norm.mean) / norm.sd) * 15)); }
+
+function getGrade(score) {
+  if (score >= 90) return { label: '매우 우수', emoji: '🌟', color: '#10b981' };
+  if (score >= 80) return { label: '우수', emoji: '👍', color: '#3b82f6' };
+  if (score >= 65) return { label: '정상', emoji: '✅', color: '#06b6d4' };
+  if (score >= 50) return { label: '평균 이하', emoji: '⚠️', color: '#f59e0b' };
+  if (score >= 30) return { label: '저하', emoji: '🔴', color: '#ef4444' };
+  return { label: '현저한 저하', emoji: '🚨', color: '#8b5cf6' };
+}
+
+function getInterpretation(score) {
+  if (score >= 90) return '동일 연령대 대비 매우 우수한 보행 능력입니다.';
+  if (score >= 80) return '동일 연령대 평균 이상의 양호한 보행 패턴입니다.';
+  if (score >= 65) return '동일 연령대 정상 범위 내의 보행 능력입니다.';
+  if (score >= 50) return '동일 연령대 평균 이하로, 운동 중재가 권장됩니다.';
+  if (score >= 30) return '보행 능력이 저하되어 있습니다. 전문가 상담을 권장합니다.';
+  return '보행 능력의 현저한 저하가 관찰됩니다. 낙상 위험도 평가를 권장합니다.';
+}
+
+// ================================================
+// 임상 소견 분석
+// ================================================
+function analyzeFindings(r) {
+  const findings = [];
+  if (r.gaitSpeed > 0 && r.gaitSpeed < 0.8) findings.push({ cat: '보행속도', sev: 'warning', issue: '보행속도 0.8 m/s 미만 현저 저하', risk: '사망률↑, 입원율↑, 근감소증 선별기준 (Studenski 2011)', exercises: [{name:'걷기 운동', fitt:'주3~5회/RPE12-14/20~30분'},{name:'하지 근력강화',fitt:'주2~3회/1RM60~70%/8~12회×3세트'},{name:'균형 훈련',fitt:'주3회/tandem stance/10~15분'}] });
+  else if (r.gaitSpeed >= 0.8 && r.gaitSpeed < 1.0) findings.push({ cat: '보행속도', sev: 'caution', issue: '보행속도 경도 저하', risk: '낙상위험↑, 프레일티 전단계', exercises: [{name:'유산소',fitt:'주3~5회/RPE11-13/30분'},{name:'하지 근력',fitt:'주2~3회/1RM50~70%/10~15회×2세트'}] });
+  if (r.stepLengthSymmetry > 0 && r.stepLengthSymmetry < 80) findings.push({ cat: '대칭성', sev: 'warning', issue: `보장 비대칭 ${r.stepLengthSymmetry.toFixed(1)}%`, risk: '슬관절 골관절염 악화↑, 보상성 과부하', exercises: [{name:'약측 근력강화',fitt:'주3회/편측 런지,스텝업/10~15회×3세트'},{name:'관절가동범위',fitt:'매일/고관절·슬관절 ROM/10분'}] });
+  else if (r.stepLengthSymmetry >= 80 && r.stepLengthSymmetry < 90) findings.push({ cat: '대칭성', sev: 'caution', issue: `보장 비대칭 ${r.stepLengthSymmetry.toFixed(1)}%`, risk: '편측 근력저하, 관절염 가능성', exercises: [{name:'약측 근력강화',fitt:'주2~3회/런지,스텝업/12회×2세트'}] });
+  if (r.doubleSupportPercent > 30) findings.push({ cat: '균형', sev: 'warning', issue: `양하지 지지기 ${r.doubleSupportPercent.toFixed(1)}%`, risk: '균형능력 저하, 낙상공포증', exercises: [{name:'균형 훈련',fitt:'주5회/Romberg,tandem walk/10~15분'},{name:'태극권/경락품새',fitt:'주2~3회/30~60분'}] });
+  const avgStance = (r.stancePhaseLeft + r.stancePhaseRight) / 2;
+  if (avgStance > 65) findings.push({ cat: '입각기/유각기', sev: 'caution', issue: `입각기 평균 ${avgStance.toFixed(1)}%`, risk: '하지 근력 저하, 통증 회피 보행', exercises: [{name:'대퇴사두근 강화',fitt:'주3회/레그익스텐션,월싯/10~15회×3세트'},{name:'비복근 강화',fitt:'주3회/카프레이즈/15회×3세트'}] });
+  if (r.gaitSpeed > 0 && r.gaitSpeed < 1.0 && r.stepLengthSymmetry > 0 && r.stepLengthSymmetry < 85) findings.push({ cat: '복합위험', sev: 'warning', issue: '보행속도 저하 + 비대칭 동시 관찰', risk: '6개월 내 낙상위험 유의미 증가', exercises: [{name:'다면적 운동',fitt:'주3~5회/근력+균형+유산소/30~60분'},{name:'전문가 평가',fitt:'물리치료사 정밀 평가 권장'},{name:'3개월 후 재평가',fitt:'운동 효과 추적'}] });
+  if (findings.length === 0) findings.push({ cat: '종합', sev: 'info', issue: '특이 소견 없음', risk: '양호한 보행 능력. 규칙적 운동 유지 권장.', exercises: [{name:'유산소 유지',fitt:'주3~5회/RPE12-14/30~60분'}] });
+  return findings;
+}
+
+// ================================================
+// 결과 렌더링
+// ================================================
+function renderResults(r) {
+  const grade = getGrade(r.totalScore);
+  const pct = r.totalScore / 100;
+  const circumference = 2 * Math.PI * 75;
+  
+  function barColor(s) { return s >= 80 ? 'var(--green)' : s >= 65 ? 'var(--blue)' : s >= 50 ? 'var(--orange)' : 'var(--red)'; }
+  
+  let findingsHTML = r.findings.map(f => {
+    const sevClass = f.sev === 'warning' ? 'warning' : f.sev === 'info' ? 'info' : '';
+    const sevLabel = f.sev === 'warning' ? '🚨 경고' : f.sev === 'caution' ? '⚠️ 주의' : 'ℹ️ 정보';
+    const sevBg = f.sev === 'warning' ? 'rgba(239,68,68,0.15)' : f.sev === 'caution' ? 'rgba(245,158,11,0.15)' : 'rgba(59,130,246,0.15)';
+    const exHTML = f.exercises.map(e => `<div class="ex-item"><strong>• ${e.name}</strong> <span>${e.fitt}</span></div>`).join('');
+    return `<div class="finding-card ${sevClass}">
+      <div class="finding-header"><span class="cat">${f.cat}</span><span class="sev" style="background:${sevBg}">${sevLabel}</span></div>
+      <div class="finding-issue">${f.issue}</div>
+      <div class="finding-risk">${f.risk}</div>
+      <div class="finding-ex"><h5>🏋️ ACSM FITT 운동처방</h5>${exHTML}</div>
+    </div>`;
+  }).join('');
+  
+  document.getElementById('resultsContent').innerHTML = `
+    <div class="score-circle">
+      <div class="score-ring">
+        <svg width="180" height="180"><circle cx="90" cy="90" r="75" fill="none" stroke="var(--border)" stroke-width="12"/>
+        <circle cx="90" cy="90" r="75" fill="none" stroke="${grade.color}" stroke-width="12" stroke-linecap="round"
+          stroke-dasharray="${circumference}" stroke-dashoffset="${circumference * (1 - pct)}" style="transition: stroke-dashoffset 1.5s ease;"/></svg>
+        <div class="value"><div class="num" style="color:${grade.color}">${r.totalScore}</div><div class="label">/ 100</div></div>
+      </div>
+      <div class="score-grade" style="color:${grade.color}">${grade.emoji} ${grade.label}</div>
+      <div class="score-interp">${getInterpretation(r.totalScore)}</div>
+    </div>
+    
+    <div class="result-card">
+      <h3>👤 피검자 정보</h3>
+      <div class="param-row"><span class="label">연령</span><span class="value">${r.age}세</span></div>
+      <div class="param-row"><span class="label">성별</span><span class="value">${r.sex}</span></div>
+      <div class="param-row"><span class="label">키</span><span class="value">${r.heightCm}cm</span></div>
+      <div class="param-row"><span class="label">측정일</span><span class="value">${r.date}</span></div>
+      <div class="param-row"><span class="label">보행 주기</span><span class="value">${r.totalCycles}회</span></div>
+      <div class="param-row"><span class="label">수집 프레임</span><span class="value">${r.frameCount}</span></div>
+    </div>
+    
+    <div class="result-card">
+      <h3>📊 영역별 점수</h3>
+      ${scoreBarHTML('보행속도', r.speedScore, '30%')}
+      ${scoreBarHTML('활보장', r.strideScore, '20%')}
+      ${scoreBarHTML('분속수', r.cadenceScore, '15%')}
+      ${scoreBarHTML('대칭성', r.symScore, '15%')}
+      ${scoreBarHTML('입각기/유각기', r.stanceScore, '10%')}
+    </div>
+    
+    <div class="result-card">
+      <h3>⏱ Temporal Parameters</h3>
+      <div class="param-row"><span class="label">보행 속도</span><span class="value">${r.gaitSpeed.toFixed(2)}<span class="unit">m/s</span></span></div>
+      <div class="param-row"><span class="label">분속수</span><span class="value">${r.cadence.toFixed(1)}<span class="unit">steps/min</span></span></div>
+      <div class="param-divider"></div>
+      <div class="lr-header"><span>Parameter</span><span>좌(L)</span><span>우(R)</span></div>
+      ${lrRowHTML('Step Time (sec)', r.stepTimeLeft.toFixed(3), r.stepTimeRight.toFixed(3))}
+      ${lrRowHTML('Stride Time (sec)', r.strideTimeLeft.toFixed(3), r.strideTimeRight.toFixed(3))}
+      ${lrRowHTML('Stance Phase (%)', r.stancePhaseLeft.toFixed(1), r.stancePhaseRight.toFixed(1))}
+      ${lrRowHTML('Swing Phase (%)', r.swingPhaseLeft.toFixed(1), r.swingPhaseRight.toFixed(1))}
+      <div class="param-row"><span class="label">Double Support</span><span class="value">${r.doubleSupportPercent.toFixed(1)}<span class="unit">%</span></span></div>
+    </div>
+    
+    <div class="result-card">
+      <h3>📏 Spatial Parameters</h3>
+      <div class="lr-header"><span>Parameter</span><span>좌(L)</span><span>우(R)</span></div>
+      ${lrRowHTML('Step Length (m)', r.stepLengthLeft.toFixed(3), r.stepLengthRight.toFixed(3))}
+      ${lrRowHTML('Stride Length (m)', r.strideLengthLeft.toFixed(3), r.strideLengthRight.toFixed(3))}
+      <div class="param-row"><span class="label">Step Width</span><span class="value">${r.stepWidth.toFixed(3)}<span class="unit">m</span></span></div>
+    </div>
+    
+    <div class="result-card">
+      <h3>⚖️ 대칭성</h3>
+      <div class="param-row"><span class="label">Step Length 대칭</span><span class="value">${r.stepLengthSymmetry.toFixed(1)}<span class="unit">%</span></span></div>
+      <div class="param-row"><span class="label">Step Time 대칭</span><span class="value">${r.stepTimeSymmetry.toFixed(1)}<span class="unit">%</span></span></div>
+    </div>
+    
+    <div class="result-card">
+      <h3>🏥 임상 소견 & 운동처방</h3>
+      ${findingsHTML}
+    </div>
+    
+    <div class="btn-group">
+      <button class="btn btn-primary" onclick="downloadPDF()">📄 PDF 저장</button>
+      <button class="btn btn-outline" onclick="location.reload()">🔄 새 측정</button>
+    </div>
+  `;
+  
+  function scoreBarHTML(label, score, weight) {
+    return `<div class="score-bar-row">
+      <span class="label">${label}</span>
+      <div class="bar"><div class="fill" style="width:${Math.min(score,100)}%;background:${barColor(score)}"></div></div>
+      <span class="score" style="color:${barColor(score)}">${Math.round(score)}</span>
+      <span class="weight">${weight}</span>
+    </div>`;
+  }
+  
+  function lrRowHTML(label, l, r) {
+    return `<div class="lr-row"><span class="label">${label}</span><span class="val">${l}</span><span class="val">${r}</span></div>`;
+  }
+  
+  // 결과 데이터 전역 저장 (PDF용)
+  window._lastResult = r;
+}
+
+// ================================================
+// Google Sheets 전송
+// ================================================
+async function sendToGoogleSheets(url, result) {
+  try {
+    const payload = {
+      date: result.date,
+      age: result.age,
+      sex: result.sex,
+      heightCm: result.heightCm,
+      totalScore: result.totalScore,
+      gaitSpeed: result.gaitSpeed.toFixed(2),
+      cadence: result.cadence.toFixed(1),
+      stepTimeL: result.stepTimeLeft.toFixed(3),
+      stepTimeR: result.stepTimeRight.toFixed(3),
+      strideLengthL: result.strideLengthLeft.toFixed(3),
+      strideLengthR: result.strideLengthRight.toFixed(3),
+      stancePhaseL: result.stancePhaseLeft.toFixed(1),
+      stancePhaseR: result.stancePhaseRight.toFixed(1),
+      stepLengthSymmetry: result.stepLengthSymmetry.toFixed(1),
+      stepWidth: result.stepWidth.toFixed(3),
+      doubleSupportPct: result.doubleSupportPercent.toFixed(1),
+      totalCycles: result.totalCycles,
+      findings: result.findings.map(f => f.issue).join('; '),
+    };
+    
+    await fetch(url, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    
+    showToast('✅ Google Sheets에 데이터 저장 완료!');
+  } catch (err) {
+    console.error('Sheets 전송 실패:', err);
+    showToast('⚠️ Google Sheets 전송 실패');
+  }
+}
+
+// ================================================
+// PDF 다운로드 (jsPDF)
+// ================================================
+function downloadPDF() {
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF();
+  const r = window._lastResult;
+  if (!r) return;
+  const grade = getGrade(r.totalScore);
+  
+  // 헤더
+  doc.setFillColor(30, 58, 95);
+  doc.rect(0, 0, 210, 30, 'F');
+  doc.setTextColor(255,255,255);
+  doc.setFontSize(18); doc.text('GaitAnalyzer Web', 15, 15);
+  doc.setFontSize(10); doc.text('MediaPipe Pose 기반 보행분석 보고서', 15, 23);
+  
+  doc.setTextColor(0,0,0);
+  let y = 40;
+  
+  // 종합 점수
+  doc.setFontSize(14); doc.text(`종합 점수: ${r.totalScore}점 / 100점  ${grade.emoji} ${grade.label}`, 15, y); y += 10;
+  doc.setFontSize(9); doc.text(getInterpretation(r.totalScore), 15, y); y += 12;
+  
+  // 피검자 정보
+  doc.setFontSize(11); doc.setTextColor(0,100,180); doc.text('피검자 정보', 15, y); y += 7;
+  doc.setTextColor(0,0,0); doc.setFontSize(9);
+  doc.text(`연령: ${r.age}세 | 성별: ${r.sex} | 키: ${r.heightCm}cm | 측정일: ${r.date}`, 15, y); y += 12;
+  
+  // Temporal
+  doc.setFontSize(11); doc.setTextColor(0,100,180); doc.text('Temporal Parameters', 15, y); y += 7;
+  doc.setTextColor(0,0,0); doc.setFontSize(9);
+  doc.text(`보행속도: ${r.gaitSpeed.toFixed(2)} m/s | 분속수: ${r.cadence.toFixed(1)} steps/min`, 15, y); y += 6;
+  doc.text(`Step Time (L/R): ${r.stepTimeLeft.toFixed(3)} / ${r.stepTimeRight.toFixed(3)} sec`, 15, y); y += 6;
+  doc.text(`Stance Phase (L/R): ${r.stancePhaseLeft.toFixed(1)} / ${r.stancePhaseRight.toFixed(1)} %`, 15, y); y += 6;
+  doc.text(`Double Support: ${r.doubleSupportPercent.toFixed(1)} %`, 15, y); y += 12;
+  
+  // Spatial
+  doc.setFontSize(11); doc.setTextColor(0,100,180); doc.text('Spatial Parameters', 15, y); y += 7;
+  doc.setTextColor(0,0,0); doc.setFontSize(9);
+  doc.text(`Step Length (L/R): ${r.stepLengthLeft.toFixed(3)} / ${r.stepLengthRight.toFixed(3)} m`, 15, y); y += 6;
+  doc.text(`Stride Length (L/R): ${r.strideLengthLeft.toFixed(3)} / ${r.strideLengthRight.toFixed(3)} m`, 15, y); y += 6;
+  doc.text(`Step Width: ${r.stepWidth.toFixed(3)} m`, 15, y); y += 6;
+  doc.text(`대칭성 - Step Length: ${r.stepLengthSymmetry.toFixed(1)}% | Step Time: ${r.stepTimeSymmetry.toFixed(1)}%`, 15, y); y += 12;
+  
+  // 임상 소견
+  doc.setFontSize(11); doc.setTextColor(0,100,180); doc.text('임상 소견 & 운동처방', 15, y); y += 7;
+  doc.setTextColor(0,0,0); doc.setFontSize(8);
+  r.findings.forEach(f => {
+    if (y > 270) { doc.addPage(); y = 20; }
+    const sev = f.sev === 'warning' ? '🚨' : f.sev === 'caution' ? '⚠️' : 'ℹ️';
+    doc.text(`${sev} [${f.cat}] ${f.issue}`, 15, y); y += 5;
+    doc.setTextColor(100,100,100);
+    doc.text(f.risk, 20, y); y += 5;
+    f.exercises.forEach(e => {
+      doc.text(`• ${e.name}: ${e.fitt}`, 20, y); y += 4;
+    });
+    doc.setTextColor(0,0,0);
+    y += 4;
+  });
+  
+  // 면책
+  y += 5;
+  doc.setFontSize(7); doc.setTextColor(150,150,150);
+  doc.text('본 결과는 스크리닝 목적이며, 정밀 진단은 전문가와 상담하세요. 참고: Bohannon(2011), Hollman(2011)', 15, y);
+  doc.text('GaitAnalyzer Web v1.0 | 광주보건대학교 AI스포츠테크연구센터', 15, y + 5);
+  
+  doc.save(`GaitAnalyzer_${r.age}세_${r.date.replace(/[\/\s:]/g, '_')}.pdf`);
+  showToast('📄 PDF 다운로드 완료!');
+}
+
+function resetCamera() {
+  document.getElementById('btnMeasureStart').style.display = 'block';
+  document.getElementById('btnMeasureStop').style.display = 'none';
+  document.getElementById('hudTimer').style.display = 'none';
+  document.getElementById('hudMsg').textContent = '사람을 카메라에 비춰주세요';
+}
+</script>
+</body>
+</html>
