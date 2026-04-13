@@ -313,10 +313,13 @@ async function startCamera() {
   const height = parseFloat(document.getElementById('inputHeight').value);
   if (!age || age < 18 || age > 100) { alert('연령을 18~100 사이로 입력하세요.'); return; }
   if (!height || height < 100 || height > 220) { alert('키를 100~220cm 사이로 입력하세요.'); return; }
-  
+  localStorage.setItem('gaitSheetUrl', document.getElementById('inputSheetUrl').value.trim());
   showScreen('cameraScreen');
   document.getElementById('loadingOverlay').style.display = 'flex';
-  
+  localStorage.setItem('gaitSheetUrl', document.getElementById('inputSheetUrl').value.trim());
+  localStorage.setItem('gaitAge', document.getElementById('inputAge').value);
+  localStorage.setItem('gaitHeight', document.getElementById('inputHeight').value);
+  localStorage.setItem('gaitSex', selectedSex);
   const video = document.getElementById('webcam');
   const canvas = document.getElementById('overlay');
   
@@ -982,6 +985,17 @@ function resetCamera() {
   document.getElementById('hudTimer').style.display = 'none';
   document.getElementById('hudMsg').textContent = '사람을 카메라에 비춰주세요';
 }
+// 페이지 로드 시 저장된 설정 불러오기
+window.addEventListener('DOMContentLoaded', () => {
+  const savedUrl = localStorage.getItem('gaitSheetUrl');
+  if (savedUrl) document.getElementById('inputSheetUrl').value = savedUrl;
+  const savedAge = localStorage.getItem('gaitAge');
+  if (savedAge) document.getElementById('inputAge').value = savedAge;
+  const savedHeight = localStorage.getItem('gaitHeight');
+  if (savedHeight) document.getElementById('inputHeight').value = savedHeight;
+  const savedSex = localStorage.getItem('gaitSex');
+  if (savedSex) selectSex(savedSex);
+});
 </script>
 </body>
 </html>
